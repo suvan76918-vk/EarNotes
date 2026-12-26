@@ -1,0 +1,11 @@
+__pycache__/
+.pytest_cache/
+*.log
+# Recordings and notes are private and never belong here.
+*.wav
+*.pcm
+*.mp3
+*.keystore
+
+# The finished installer is large and can be made again.
+installer/*.exe

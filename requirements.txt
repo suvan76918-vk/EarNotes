@@ -1,0 +1,6 @@
+PyAudioWPatch>=0.2.12.9,<0.3
+faster-whisper>=1.2,<2
+pycaw>=20240210
+yt-dlp[default,deno]
+numpy>=2
+pillow>=11
