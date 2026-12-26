@@ -1,2 +1,2 @@
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 REPO = "suvan76918-vk/EarNotes"  # where new versions are published

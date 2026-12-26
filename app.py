@@ -932,7 +932,8 @@ class App:
         self.root.destroy()
 
 
-def main():
+def main(own_program=False):
+    """own_program: this runs inside EarNotes.exe, which Windows already knows by its own name and logo."""
     if already_open():
         return
     if sys.stderr is None:  # opened without a console: libraries still expect somewhere to print
@@ -942,7 +943,8 @@ def main():
         ctypes.windll.shcore.SetProcessDpiAwareness(1)
     except OSError:
         pass
-    ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("EarNotes")  # its own place on the taskbar, not Python's
+    if not own_program:
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("EarNotes")  # its own place on the taskbar, not Python's
     root = tk.Tk()
     root.iconbitmap(default=str(look.ICON))
     scale = root.winfo_fpixels("1i") / 96

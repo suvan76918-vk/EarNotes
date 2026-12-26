@@ -20,7 +20,7 @@ static class Program
 {
     public const string Key = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\EarNotes";
     public const string Marker = "earnotes-install.txt";
-    public static readonly string[] Ours = { "python", "app", "models", "update", "Uninstall.exe", "setup-log.txt" };
+    public static readonly string[] Ours = { "python", "app", "models", "update", "EarNotes.exe", "Uninstall.exe", "setup-log.txt" };
 
     public static string Option(string[] args, string name)
     {
@@ -64,10 +64,14 @@ static class Program
 
     public static bool Running(string folder)
     {
-        string inside = Path.Combine(folder, "python") + "\\";
-        foreach (string name in new[] { "pythonw", "python" })
+        string inside = Path.Combine(folder, "python") + "\\", program = Path.Combine(folder, "EarNotes.exe");
+        foreach (string name in new[] { "EarNotes", "pythonw", "python" })  // versions before 1.2 ran as pythonw
             foreach (Process one in Process.GetProcessesByName(name))
-                try { if (one.MainModule.FileName.StartsWith(inside, StringComparison.OrdinalIgnoreCase)) return true; }
+                try
+                {
+                    string file = one.MainModule.FileName;
+                    if (file.StartsWith(inside, StringComparison.OrdinalIgnoreCase) || file.Equals(program, StringComparison.OrdinalIgnoreCase)) return true;
+                }
                 catch (Exception) { }  // someone else's program
         return false;
     }
@@ -95,7 +99,22 @@ static class Program
             : new[] { Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "EarNotes.lnk"),
                       Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), "EarNotes.lnk") };
     }
-}
+
+    // What this person pinned to the taskbar.
+    public static string[] Pins(string icons)
+    {
+        string folder = icons != null ? Path.Combine(icons, "pins")
+            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), @"Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar");
+        return Directory.Exists(folder) ? Directory.GetFiles(folder, "*.lnk") : new string[0];
+    }
+
+    public static bool PointsInto(string icon, string folder)
+    {
+        Type type = Type.GetTypeFromProgID("WScript.Shell");
+        object link = type.InvokeMember("CreateShortcut", BindingFlags.InvokeMethod, null, Activator.CreateInstance(type), new object[] { icon });
+        string target = (string)link.GetType().InvokeMember("TargetPath", BindingFlags.GetProperty, null, link, null);
+        return target.StartsWith(folder + "\\", StringComparison.OrdinalIgnoreCase);
+    }}
 
 class Installer
 {
@@ -126,6 +145,7 @@ class Installer
         if (free < (again ? 1L : 3L) << 30)
             throw new Exception("EarNotes needs " + (again ? 1 : 3) + " GB of free space. This laptop has " + (free / 1e9).ToString("0.0") + " GB free.");
         Directory.CreateDirectory(Folder);
+        Hide(false);
         File.WriteAllText(Path.Combine(Folder, Program.Marker), "EarNotes was installed here. Its uninstaller needs this file.");
         string fresh = Path.Combine(Folder, "models", "new-version");  // inside one of our own folders, so it is always cleaned up
         Program.Delete(fresh);
@@ -146,7 +166,7 @@ class Installer
         string old = Path.Combine(Folder, "models", "old-version");
         Program.Delete(old);
         Directory.CreateDirectory(old);
-        string[] parts_ = { "python", "app", "Uninstall.exe" };
+        string[] parts_ = { "python", "app", "EarNotes.exe", "Uninstall.exe" };
         List<string> aside = new List<string>(), placed = new List<string>();
         try
         {
@@ -164,7 +184,27 @@ class Installer
         Program.Delete(fresh);
         foreach (string icon in Program.Icons(icons))
             if (!update || File.Exists(icon)) Shortcut(icon);  // an update does not bring back an icon that was thrown away
+        foreach (string pin in Program.Pins(icons))
+            if (Program.PointsInto(pin, Folder)) Shortcut(pin);  // pinned from a version before 1.2, which ran as Python
         if (register) Register();
+        Hide(true);
+        SHChangeNotify(0x08000000, 0, IntPtr.Zero, IntPtr.Zero);  // so Windows draws the new icons now
+    }
+
+    [System.Runtime.InteropServices.DllImport("shell32")] static extern void SHChangeNotify(int what, uint how, IntPtr one, IntPtr two);
+
+    // Someone who opens the folder sees EarNotes and its uninstaller, not the parts inside.
+    void Hide(bool hidden)
+    {
+        foreach (string name in new[] { "python", "app", "models", Program.Marker, "setup-log.txt" })
+            try
+            {
+                string path = Path.Combine(Folder, name);
+                if (!Exists(path)) continue;
+                FileAttributes now = File.GetAttributes(path);
+                File.SetAttributes(path, hidden ? now | FileAttributes.Hidden : now & ~FileAttributes.Hidden);
+            }
+            catch (Exception) { if (!hidden) throw; }  // only the looks
     }
 
     static bool Exists(string path) { return File.Exists(path) || Directory.Exists(path); }
@@ -184,10 +224,10 @@ class Installer
         object shell = Activator.CreateInstance(type);
         object link = type.InvokeMember("CreateShortcut", BindingFlags.InvokeMethod, null, shell, new object[] { path });
         Action<string, object> set = (name, value) => link.GetType().InvokeMember(name, BindingFlags.SetProperty, null, link, new[] { value });
-        set("TargetPath", Python("pythonw.exe"));
-        set("Arguments", "-s -E \"" + Path.Combine(Folder, "app", "launch.pyw") + "\"");
-        set("WorkingDirectory", Path.Combine(Folder, "app"));
-        set("IconLocation", Path.Combine(Folder, "app", "EarNotes.ico"));
+        set("TargetPath", Path.Combine(Folder, "EarNotes.exe"));
+        set("Arguments", "");
+        set("WorkingDirectory", Folder);
+        set("IconLocation", Path.Combine(Folder, "EarNotes.exe") + ",0");
         set("Description", "Writes down what you listen to");
         link.GetType().InvokeMember("Save", BindingFlags.InvokeMethod, null, link, null);
     }
@@ -199,7 +239,7 @@ class Installer
             key.SetValue("DisplayName", "EarNotes");
             key.SetValue("DisplayVersion", Assembly.GetExecutingAssembly().GetName().Version.ToString(3));
             key.SetValue("Publisher", "EarNotes");
-            key.SetValue("DisplayIcon", Path.Combine(Folder, "app", "EarNotes.ico"));
+            key.SetValue("DisplayIcon", Path.Combine(Folder, "EarNotes.exe"));
             key.SetValue("InstallLocation", Folder);
             key.SetValue("UninstallString", "\"" + Path.Combine(Folder, "Uninstall.exe") + "\"");
             key.SetValue("EstimatedSize", 2200000, RegistryValueKind.DWord);
@@ -219,6 +259,13 @@ class Installer
         start.EnvironmentVariables["HF_HUB_DISABLE_TELEMETRY"] = "1";
         start.EnvironmentVariables["HF_HUB_DISABLE_SYMLINKS_WARNING"] = "1";
         start.EnvironmentVariables["HF_HUB_DISABLE_PROGRESS_BARS"] = "1";
+        Hide(false);  // Windows does not write over a hidden file
+        try { return Fetch(start, megabytes); }
+        finally { Hide(true); }
+    }
+
+    bool Fetch(ProcessStartInfo start, Action<long> megabytes)
+    {
         using (StreamWriter log = new StreamWriter(Path.Combine(Folder, "setup-log.txt")))
         {
             DataReceivedEventHandler write = (sender, line) => { if (line.Data != null) lock (start) try { log.WriteLine(line.Data); } catch (ObjectDisposedException) { } };
@@ -252,12 +299,12 @@ class Installer
         return total;
     }
 
-    public void Open()
+    public Process Open()
     {
-        ProcessStartInfo start = new ProcessStartInfo(Python("pythonw.exe"), "-s -E \"" + Path.Combine(Folder, "app", "launch.pyw") + "\"");
-        start.WorkingDirectory = Path.Combine(Folder, "app");
+        ProcessStartInfo start = new ProcessStartInfo(Path.Combine(Folder, "EarNotes.exe"));
+        start.WorkingDirectory = Folder;
         start.UseShellExecute = false;
-        Process.Start(start);
+        return Process.Start(start);
     }
 }
 
@@ -269,7 +316,7 @@ class SetupWindow : Form
     readonly ProgressBar bar = new ProgressBar();
     readonly Button go = new Button();
     readonly bool update;
-    bool busy, filesDone, finished;
+    bool busy, filesDone;
 
     public SetupWindow(Installer work, bool update)
     {
@@ -297,11 +344,11 @@ class SetupWindow : Form
         go.BackColor = Color.White;
         go.ForeColor = Color.FromArgb(20, 8, 31);
         go.Font = new Font("Segoe UI Semibold", 10);
-        go.Click += delegate { if (finished) { work.Open(); Close(); } else Start(); };
+        go.Click += delegate { Start(); };
         Controls.AddRange(new Control[] { title, words, bar, go });
         AcceptButton = go;
         Say("Install EarNotes", "EarNotes writes down what you listen to on this laptop.\n\nIt needs the internet once, to download about 1.6 GB. "
-            + "After that your recordings and notes stay on this laptop.", "Install");
+            + "After that your recordings and notes stay on this laptop. EarNotes opens by itself when it is ready.", "Install");
         FormClosing += Closed_;
         if (update) Shown += delegate { Start(); };
     }
@@ -352,13 +399,7 @@ class SetupWindow : Form
             Show_(delegate
             {
                 busy = false;
-                finished = all;
-                if (all && update) { work.Open(); Close(); }
-                else if (all)
-                {
-                    bar.Value = 100;
-                    Say("EarNotes is ready", "Open it any time with the EarNotes icon on the desktop.\n\nPress Start listening, play something, then press Stop.", "Open EarNotes");
-                }
+                if (all) { bar.Value = 100; Open(); }
                 else Say("The download stopped", "Check the internet connection, then press Try again. It carries on where it stopped.", "Try again");
             });
         }
@@ -366,6 +407,25 @@ class SetupWindow : Form
         {
             Show_(delegate { busy = false; bar.Visible = false; Say("Not installed yet", error.Message, "Try again"); });
         }
+    }
+
+    // Windows checks new files the first time they run, which can take half a minute. Stay visible until the app is there.
+    void Open()
+    {
+        Say("Opening EarNotes", "The first time can take up to a minute.", null);
+        Process app = work.Open();
+        Thread wait = new Thread(delegate()
+        {
+            for (int i = 0; i < 360; i++)
+            {
+                app.Refresh();
+                if (app.HasExited || app.MainWindowHandle != IntPtr.Zero) break;
+                Thread.Sleep(250);
+            }
+            Show_(Close);
+        });
+        wait.IsBackground = true;
+        wait.Start();
     }
 
     void Closed_(object sender, FormClosingEventArgs e)
@@ -405,7 +465,7 @@ static class Uninstall
             if (MessageBox.Show("EarNotes is open. Close it, then press Retry.", "EarNotes", MessageBoxButtons.RetryCancel) != DialogResult.Retry) return 0;
         }
         foreach (string icon in Program.Icons(Program.Option(args, "icons")))
-            if (File.Exists(icon) && PointsInto(icon, folder)) Program.Delete(icon);
+            if (File.Exists(icon) && Program.PointsInto(icon, folder)) Program.Delete(icon);
         foreach (string name in Program.Ours) Program.Delete(Path.Combine(folder, name));  // only what setup put there
         Program.Delete(Path.Combine(folder, Program.Marker));
         if (Directory.GetFileSystemEntries(folder).Length == 0) Directory.Delete(folder);
@@ -416,11 +476,4 @@ static class Uninstall
         return 0;
     }
 
-    static bool PointsInto(string icon, string folder)
-    {
-        Type type = Type.GetTypeFromProgID("WScript.Shell");
-        object link = type.InvokeMember("CreateShortcut", BindingFlags.InvokeMethod, null, Activator.CreateInstance(type), new object[] { icon });
-        string target = (string)link.GetType().InvokeMember("TargetPath", BindingFlags.GetProperty, null, link, null);
-        return target.StartsWith(folder + "\\", StringComparison.OrdinalIgnoreCase);
-    }
 }

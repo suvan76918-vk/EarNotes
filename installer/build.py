@@ -123,9 +123,9 @@ def version_file(work):
     return path
 
 
-def compile_(out, *more):
+def compile_(out, source, *more):
     subprocess.run([COMPILER, "/nologo", "/target:winexe", "/platform:x64", "/optimize", "/codepage:65001", f"/out:{out}",
-                    "/r:System.IO.Compression.dll", "/r:System.IO.Compression.FileSystem.dll", *more, str(HERE / "Setup.cs")], check=True)
+                    "/r:System.IO.Compression.dll", "/r:System.IO.Compression.FileSystem.dll", *more, str(HERE / source)], check=True)
 
 
 def pack(path, mode, stage, *places):
@@ -155,7 +155,7 @@ def main():
         add_runtime(stage / "python")
         pack(packed_python, "w", stage, stage / "python")
         key_file.write_text(key)
-    for old in (stage / "app", stage / "Uninstall.exe"):
+    for old in (stage / "app", stage / "EarNotes.exe", stage / "Uninstall.exe"):
         if old.is_dir():
             shutil.rmtree(old)
         else:
@@ -170,13 +170,15 @@ def main():
         place.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(file, place)
     shutil.copy2(ICON, stage / "app/EarNotes.ico")  # for the shortcuts and Windows' list of apps
-    look = [f"/win32icon:{ICON}", f"/win32manifest:{HERE / 'setup.manifest'}", str(version_file(work))]
-    compile_(stage / "Uninstall.exe", *look)
+    look = [f"/win32icon:{ICON}", str(version_file(work))]
+    compile_(stage / "EarNotes.exe", "EarNotes.cs", *look, f"/win32manifest:{HERE / 'program.manifest'}")
+    look.append(f"/win32manifest:{HERE / 'setup.manifest'}")
+    compile_(stage / "Uninstall.exe", "Setup.cs", *look)
     print("packing")
     shutil.copyfile(packed_python, work / "payload.zip")
-    pack(work / "payload.zip", "a", stage, stage / "app", stage / "Uninstall.exe")
+    pack(work / "payload.zip", "a", stage, stage / "app", stage / "EarNotes.exe", stage / "Uninstall.exe")
     out = work / "EarNotes-Setup.exe"
-    compile_(out, *look, f"/resource:{work / 'payload.zip'},payload.zip")
+    compile_(out, "Setup.cs", *look, f"/resource:{work / 'payload.zip'},payload.zip")
     print(out, round(out.stat().st_size / 2 ** 20), "MB; unpacked",
           round(sum(p.stat().st_size for p in stage.rglob("*") if p.is_file()) / 2 ** 20), "MB")
 

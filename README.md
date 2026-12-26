@@ -18,7 +18,8 @@ You need 64-bit Windows 10 or 11 and 3 GB of free space. No password is needed.
    **Run anyway**.
 3. Press **Install**. It downloads about 1.6 GB of speech and summary models, once. If the internet drops, press **Try again** and
    it carries on where it stopped.
-4. Open EarNotes with the icon on your desktop.
+4. EarNotes opens by itself when it is ready. After that, use its icon on the desktop or in the Start menu. To keep it on the taskbar,
+   right-click it there and choose **Pin to taskbar**.
 
 To remove it, use **Installed apps** in Windows' settings. Your recordings are kept.
 
@@ -69,6 +70,7 @@ If something goes wrong, look at `log.txt` in that folder.
 - To run it without the installer: install [uv](https://docs.astral.sh/uv/), open `Setup (run once).cmd`, then `EarNotes.cmd`.
   If links stop working, open that setup again: it updates yt-dlp, which sites break now and then.
 - Tests: `%LOCALAPPDATA%\EarNotes\venv\Scripts\python.exe -m pytest` (needs `pytest`).
+- `installer\EarNotes.cs` is EarNotes.exe, which runs the app under its own name and logo instead of Python's.
 - Installer: `...\python.exe installer\build.py <work folder>`. New version for everyone: `installer\publish.py`.
 
 ## Licence

@@ -10,7 +10,8 @@ os.environ["HF_HUB_DISABLE_XET"] = "1"  # plain downloads carry on where they st
 os.environ["HF_HUB_DISABLE_TELEMETRY"] = "1"
 os.environ["HF_HUB_DISABLE_SYMLINKS_WARNING"] = "1"
 sys.path.insert(0, str(HERE))
+sys.executable = str(HERE.parent / "python" / "pythonw.exe")  # EarNotes.exe runs this, but it is not a Python for others to start
 
 if __name__ == "__main__":
     import app
-    app.main()
+    app.main(own_program=sys.orig_argv[0] == "EarNotes")  # EarNotes.exe gives this name; an old shortcut starts Python

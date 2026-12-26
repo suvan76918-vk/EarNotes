@@ -70,7 +70,10 @@ def main():
     print(run(sys.executable, "-B", HERE / "build.py", WORK).splitlines()[-1])
     setup = WORK / "EarNotes-Setup.exe"
     checksum = hashlib.sha256(setup.read_bytes()).hexdigest()
-    shutil.copyfile(setup, HERE / setup.name)
+    try:
+        shutil.copyfile(setup, HERE / setup.name)
+    except PermissionError:
+        print("the copy in the project folder is open, so it stays as it was")
     PUBLIC.mkdir(exist_ok=True)
     if check:
         export()
