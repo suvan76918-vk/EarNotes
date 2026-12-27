@@ -33,7 +33,7 @@ def run(*command, cwd=PROJECT, **more):
 
 def test():
     """The three groups do not depend on each other, so they run side by side."""
-    groups = (("test_earnotes.py", "test_facts.py"), ("test_motion.py",), ("test_update.py",))
+    groups = (("test_earnotes.py", "test_facts.py"), ("test_motion.py",), ("test_update.py", "test_pdf.py"))
     running = [subprocess.Popen([sys.executable, "-B", "-m", "pytest", "-q", "-p", "no:cacheprovider", *files], cwd=PROJECT) for files in groups]
     assert not any([one.wait() for one in running]), "a test failed: nothing was published"
 

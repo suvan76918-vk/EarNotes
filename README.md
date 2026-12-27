@@ -43,7 +43,10 @@ before a recording if you want to keep it. Without the sound, a recording's tran
 saved and your own files are never touched.
 
 **Read aloud** reads the summary or transcript with the voices built into Windows, offline, without the timestamps. Mark
-some text first to hear only that part. **Save as** saves a copy with your own name in any folder.
+some text first to hear only that part.
+
+**Save as PDF** saves the summary, key points and transcript together as one PDF, in any folder. You can correct it later: open it in
+Microsoft Edge, Chrome or another PDF reader, click in the text, type, and save.
 
 **Edit** lets you correct the transcript or summary; press **Save** when done. **Undo edits** brings back the first version.
 After correcting a transcript, press **Redo** and choose Yes to write the summary again from your corrections. In a
@@ -65,7 +68,8 @@ If something goes wrong, look at `log.txt` in that folder.
 
 ## For developers
 - `recorder.py` captures sound, `transcribe.py` makes text, `summarize.py` makes the notes and `facts.py` checks their figures,
-  `reader.py` reads aloud, `library.py` names, searches and deletes, `importer.py` fetches captions, links and files and makes MP3s,
+  `reader.py` reads aloud, `pdf.py` writes the PDF, `library.py` names, searches and deletes,
+  `importer.py` fetches captions, links and files and makes MP3s,
   `update.py` installs new versions, `app.py` is the window, `look.py` draws it and `motion.py` moves it.
 - To run it without the installer: install [uv](https://docs.astral.sh/uv/), open `Setup (run once).cmd`, then `EarNotes.cmd`.
   If links stop working, open that setup again: it updates yt-dlp, which sites break now and then.

@@ -16,6 +16,7 @@ import importer
 import library
 import look
 import motion
+import pdf
 import reader
 import summarize
 import transcribe
@@ -142,7 +143,7 @@ class App:
         self.edit_button = look.Button(glass, "Edit", self.edit_or_save)
         self.undo_button = look.Button(glass, "Undo edits", self.undo_or_cancel)
         self.action = look.Button(glass, "Make notes", self.notes_or_cancel, "glass")
-        self.save_button = look.Button(glass, "Save as…", self.save_as)
+        self.save_button = look.Button(glass, "Save as PDF…", self.save_as)
         self.copy_button = look.Button(glass, "Copy", self.copy)
         self.speed = tk.StringVar(value=self.settings["speed"])
         self.voice = tk.StringVar(value=self.settings["voice"])
@@ -739,25 +740,37 @@ class App:
     def save_as(self):
         if not self.finish_edit():
             return
-        text, folder = self.shown_text(), self.selected()
-        if not text:
+        folder = self.selected()
+        summary, transcript = (library.read(folder / f"{kind}.txt") if folder else "" for kind in ("summary", "transcript"))
+        if not summary.strip() and not transcript.strip():
             self.status.configure(text="There is nothing to save here yet.")
             return
         documents = Path.home() / "Documents"
         start = next((place for place in (self.settings["save_to"], documents) if place and Path(place).is_dir()), Path.home())
         chosen = filedialog.asksaveasfilename(
-            parent=self.root, title="Save " + self.view.get(), initialdir=start, defaultextension=".txt",
-            initialfile=library.file_name(f"{library.title(folder)} - {self.view.get()}"), filetypes=[("Text", "*.txt")])
+            parent=self.root, title="Save the notes as a PDF", initialdir=start, defaultextension=".pdf",
+            initialfile=library.file_name(library.title(folder)), filetypes=[("PDF", "*.pdf")])
         if not chosen:
             return
+        if not chosen.lower().endswith(".pdf"):  # another ending was typed, and Windows did not ask about this name
+            chosen += ".pdf"
+            if Path(chosen).exists() and not messagebox.askyesno("EarNotes", f"Replace {Path(chosen).name}?"):
+                return
         try:
-            Path(chosen).write_text(text, "utf-8-sig")  # the mark lets Word and Notepad show every language
+            pdf.save(chosen, library.title(folder), library.details(folder), summary, transcript)
+        except PermissionError:
+            messagebox.showerror("EarNotes", "It could not be saved there. If that PDF is open, close it and try again, "
+                                             "or choose another folder.")
+            return
         except OSError as error:
             messagebox.showerror("EarNotes", f"It could not be saved there: {error}")
             return
         self.settings["save_to"] = str(Path(chosen).parent)
         self.save()
-        self.status.configure(text=f"Saved as {Path(chosen).name}.")
+        note = "" if summary.strip() and transcript.strip() else f" It has only the {'summary' if summary.strip() else 'transcript'}."
+        if not pdf.fits("\n".join((library.title(folder), summary, transcript))):
+            note += " Letters the PDF cannot show became question marks."
+        self.status.configure(text=f"Saved as {Path(chosen).name}.{note}")
 
     def save_sound(self):
         """Save the sound as an MP3 on its own thread, so notes can be written meanwhile."""

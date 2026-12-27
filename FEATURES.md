@@ -15,7 +15,8 @@ Updated 26 December 2026. **Verified** = tested and working on this laptop. **Ne
 | Go back to the first version | Verified | Undo edits | Takes back every correction to that text |
 | Search, rename, delete | Verified with 300 recordings | Box and buttons at the left | Deleted recordings go to the Recycle Bin |
 | Read aloud | Verified | Read aloud | English voices |
-| Save as text, save as MP3 | Verified | Save as, Save audio (MP3) | MP3 only if the sound is still available |
+| Save the notes as an editable PDF | Verified | Save as PDF, then click in the text in a PDF reader | English and western European letters; a phone's PDF app needs a test |
+| Save as MP3 | Verified | Save audio (MP3) | Only if the sound is still available |
 | Works without internet | Verified | | Links and the first setup need internet |
 | Carry on after a crash | **Needs a test** with a real power cut | Reopen EarNotes | |
 | Another laptop | **Needs a test** | `Setup (run once).cmd` | |
