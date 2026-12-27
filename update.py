@@ -53,43 +53,68 @@ def look_for():
         return None
 
 
-def tidy():
-    """Remove the setup file of the last update."""
-    shutil.rmtree(FOLDER / "update", ignore_errors=True)
+def tidy(keep=None):
+    """Remove the setup files of versions that are already here. A newer one waits, whole or partly downloaded."""
+    folder = FOLDER / "update"
+    for file in folder.glob("*"):
+        match = re.fullmatch(r"EarNotes-Setup-(\d+\.\d+\.\d+)\.(exe|part)", file.name)
+        if match and number(match[1]) > number(VERSION) and keep in (None, match[1]):
+            continue
+        try:
+            file.unlink()
+        except OSError:
+            pass  # still running: it goes next time
+    try:
+        folder.rmdir()
+    except OSError:
+        pass  # not empty, or never made
 
 
 def download(found, status=lambda text: None, cancelled=lambda: False):
-    """Returns the setup file, only if every byte is as published."""
+    """Returns the setup file, only if every byte is as published. An interrupted download carries on where it stopped."""
     import requests
     version, address, size, checksum = found
-    place = FOLDER / "update" / SETUP
-    part, seen, have = place.with_suffix(".part"), hashlib.sha256(), 0
+    place = FOLDER / "update" / f"EarNotes-Setup-{version}.exe"
+    part = place.with_suffix(".part")
     try:
+        tidy(version)
         place.parent.mkdir(exist_ok=True)
-        with requests.get(address, stream=True, timeout=30, headers={"User-Agent": "EarNotes"}) as answer, open(part, "wb") as file:
+        if place.exists():
+            with open(place, "rb") as file:
+                if hashlib.file_digest(file, "sha256").hexdigest() == checksum:
+                    return place
+            place.unlink()
+        seen, have = hashlib.sha256(), 0
+        if part.exists() and part.stat().st_size < size:
+            with open(part, "rb") as file:
+                while block := file.read(1 << 20):
+                    seen.update(block)
+                    have += len(block)
+        headers = {"User-Agent": "EarNotes", "Accept-Encoding": "identity", **({"Range": f"bytes={have}-"} if have else {})}
+        with requests.get(address, stream=True, timeout=30, headers=headers) as answer:
             answer.raise_for_status()
-            for block in answer.iter_content(1 << 20):
-                if cancelled():
-                    raise Cancelled
-                have += len(block)
-                if have > size:
-                    break
-                file.write(block)
-                seen.update(block)
-                status(f"Downloading EarNotes {version}… {have * 100 // size}%")
+            if answer.status_code != 206:  # the whole file is coming
+                seen, have = hashlib.sha256(), 0
+            with open(part, "ab" if have else "wb") as file:
+                for block in answer.iter_content(1 << 20):
+                    if cancelled():
+                        raise Cancelled
+                    have += len(block)
+                    if have > size:
+                        break
+                    file.write(block)
+                    seen.update(block)
+                    status(f"Downloading EarNotes {version}… {have * 100 // size}%")
         if have != size or seen.hexdigest() != checksum:
+            if have >= size:
+                part.unlink()  # wrong, not just unfinished
             raise UpdateError("The update did not arrive complete. Try again.")
         part.replace(place)
         return place
     except (requests.RequestException, OSError) as error:
         raise UpdateError("The update could not be downloaded. Check the internet connection and try again.") from error
-    finally:
-        try:
-            part.unlink(missing_ok=True)
-        except OSError:
-            pass  # tidy() removes it next time
 
 
-def install(setup):
-    """Setup waits for this window to close, puts the new version in place and opens it."""
-    subprocess.Popen([str(setup), "/update", f"/dir={FOLDER}"], cwd=str(setup.parent), close_fds=True)
+def install(setup, stay=False):
+    """Setup waits for this window to close and puts the new version in place. It opens it too, unless it should stay closed."""
+    subprocess.Popen([str(setup), "/update", *(["/stay"] if stay else []), f"/dir={FOLDER}"], cwd=str(setup.parent), close_fds=True)

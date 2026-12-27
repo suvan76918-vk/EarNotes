@@ -1,6 +1,7 @@
 // The EarNotes installer, and (built without the parts inside it) its uninstaller.
 // Installs for this person only, so no administrator password is needed. Recordings are never touched.
 // /update: started by EarNotes itself. It waits for EarNotes to close, installs without questions and opens it again.
+// /stay: with /update, when the person closed EarNotes: it is not opened again.
 // For testing: /quiet /dir=<folder> /icons=<folder> /nomodels /noregister, and for the uninstaller /remove=<folder>.
 using System;
 using System.Collections.Generic;
@@ -51,7 +52,7 @@ static class Program
                 work.Files(delegate { });
                 return work.Models == null ? 0 : work.Download(delegate { }) ? 0 : 2;
             }
-            Application.Run(new SetupWindow(work, Has(args, "update")));
+            Application.Run(new SetupWindow(work, Has(args, "update"), Has(args, "stay")));
             return 0;
         }
         catch (Exception error)
@@ -163,6 +164,7 @@ class Installer
             }
         }
         // Only when everything is unpacked does it take the place of an older version, which comes back if anything goes wrong.
+        if (Program.Running(Folder)) throw new Exception("EarNotes was opened again. Close it, then try again.");
         string old = Path.Combine(Folder, "models", "old-version");
         Program.Delete(old);
         Directory.CreateDirectory(old);
@@ -315,13 +317,14 @@ class SetupWindow : Form
     readonly Label title = new Label(), words = new Label();
     readonly ProgressBar bar = new ProgressBar();
     readonly Button go = new Button();
-    readonly bool update;
+    readonly bool update, stay;
     bool busy, filesDone;
 
-    public SetupWindow(Installer work, bool update)
+    public SetupWindow(Installer work, bool update, bool stay)
     {
         this.work = work;
         this.update = update;
+        this.stay = stay;
         AutoScaleDimensions = new SizeF(96, 96);
         AutoScaleMode = AutoScaleMode.Dpi;
         ClientSize = new Size(500, 270);
@@ -371,6 +374,7 @@ class SetupWindow : Form
         busy = true;
         bar.Visible = true;
         Say(update ? "Updating" : "Installing", update ? "Putting the new version in place. Your recordings and notes stay as they are."
+                + (stay ? "\n\nThis window closes by itself. After that you can open EarNotes again." : "")
             : "Unpacking EarNotes…", null);
         Thread thread = new Thread(Work);
         thread.IsBackground = true;
@@ -399,7 +403,7 @@ class SetupWindow : Form
             Show_(delegate
             {
                 busy = false;
-                if (all) { bar.Value = 100; Open(); }
+                if (all) { bar.Value = 100; if (stay) Close(); else Open(); }
                 else Say("The download stopped", "Check the internet connection, then press Try again. It carries on where it stopped.", "Try again");
             });
         }

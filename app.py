@@ -25,6 +25,7 @@ from recorder import Recorder, RecorderError, finalize
 
 HOME = Path(os.environ.get("EARNOTES_HOME", Path.home() / "EarNotes"))  # outside OneDrive: recordings stay private
 SETTINGS = HOME / "settings.json"
+ALONE = 180  # seconds without anyone at the laptop before an update may close and open the window
 LANGUAGE = "en"  # Telugu, then Hindi, come next, one at a time
 READY, HINT = "Ready when you are", "Records what plays in your earphones or speakers."
 
@@ -49,6 +50,18 @@ def load_settings():
 def keep_awake(on):
     """Stop Windows from sleeping while recording or writing notes. The screen may still turn off."""
     ctypes.windll.kernel32.SetThreadExecutionState(0x80000001 if on else 0x80000000)
+
+
+class LastInput(ctypes.Structure):
+    _fields_ = [("size", ctypes.c_uint), ("time", ctypes.c_uint)]
+
+
+def untouched():
+    """Seconds since anyone used the mouse or keyboard of this laptop."""
+    last = LastInput(ctypes.sizeof(LastInput))
+    if not ctypes.windll.user32.GetLastInputInfo(ctypes.byref(last)):
+        return 0
+    return ctypes.c_uint(ctypes.windll.kernel32.GetTickCount() - last.time).value / 1000
 
 
 def already_open():
@@ -78,6 +91,7 @@ class App:
     def __init__(self, root):
         self.root = root
         self.recorder = None
+        self.storing = False      # a stopped recording is being finished
         self.busy = None          # folder whose notes are being written
         self.waiting = []         # recordings finished meanwhile
         self.problems = {}        # folder -> why its notes failed
@@ -180,6 +194,9 @@ class App:
         self.update_button = look.Button(glass, "Update EarNotes", self.get_update, "glass")
         self.update_button.show(False)
         self.newer = None         # the version that can be installed
+        self.setup = None         # its setup file, when it has arrived
+        self.fetching = False
+        self.asked = False        # the person pressed Update and is waiting for it
         if update.installed():
             update.tidy()
             threading.Thread(target=lambda: self.events.put(("newer", None, update.look_for())), daemon=True).start()
@@ -267,7 +284,7 @@ class App:
         self.mic_box.state(["disabled"])
 
     def stop(self):
-        recorder, self.recorder = self.recorder, None
+        recorder, self.recorder, self.storing = self.recorder, None, True
         heard = recorder.heard or recorder.microphone
         self.button.configure(text="Saving…", state="disabled")
 
@@ -411,12 +428,19 @@ class App:
                 if value:
                     self.update_button.configure(text=f"Update to {value[0]}")
                     self.update_button.show(True)
+                    if self.settings.get("tried") != value[0]:
+                        self.fetch_update()
             elif kind == "update_ready":
+                self.setup, self.fetching = value, False
                 self.update_button.configure(state="normal")
-                self.install_update(value)
+                if self.asked:
+                    self.root.after_idle(self.install_update)
             elif kind == "update_failed":
+                self.fetching = False
                 self.update_button.configure(state="normal")
-                self.status.configure(text=value)
+                if self.asked:  # otherwise it is tried again the next time EarNotes opens
+                    self.asked = False
+                    self.status.configure(text=value)
             elif kind == "transcript":
                 self.show()
             elif kind == "fetched":
@@ -431,6 +455,7 @@ class App:
                 if self.waiting:
                     self.begin(self.waiting.pop(0))
             else:
+                self.storing = False
                 self.button.configure(text="Start listening", state="normal", kind="white")
                 self.mic_box.state(["!disabled"])
                 self.meter.set(0)
@@ -449,6 +474,8 @@ class App:
                 else:
                     self.begin(folder)
         self.follow_reading()
+        if self.may_update() and untouched() > ALONE:
+            self.root.after_idle(self.install_update)
         if self.recorder and self.recorder.failed:
             reason = self.recorder.failed
             self.stop()
@@ -894,17 +921,35 @@ class App:
     # ---- a newer version ------------------------------------------------
 
     def working(self):
-        return bool(self.recorder or self.busy or self.waiting or self.saving)
+        return bool(self.recorder or self.storing or self.busy or self.waiting or self.saving)
+
+    def may_update(self):
+        """True if an update has arrived that can be installed without being asked, and nothing is going on here.
+        Each version is tried once by itself: if that goes wrong, EarNotes still opens and the button is there."""
+        return bool(self.setup and not self.asked and self.settings.get("tried") != self.newer[0]
+                    and not self.working() and not self.editing and not self.reader
+                    and not any(isinstance(one, tk.Toplevel) for one in self.root.winfo_children())
+                    and ctypes.windll.user32.IsWindowEnabled(ctypes.windll.user32.GetParent(self.root.winfo_id())))  # no question is open
 
     def get_update(self):
         if self.working():
             self.status.configure(text="Let the recording or notes finish first, then press Update.")
             return
+        self.asked = True
+        if self.setup:
+            self.install_update()
+            return
         self.update_button.configure(state="disabled")
+        self.fetch_update()
+
+    def fetch_update(self):
+        if self.fetching:
+            return
+        self.fetching = True
 
         def work():
             try:
-                setup = update.download(self.newer, lambda text: self.events.put(("status", None, text)), self.cancel.is_set)
+                setup = update.download(self.newer, lambda text: self.asked and self.events.put(("status", None, text)), self.cancel.is_set)
                 self.events.put(("update_ready", None, setup))
             except transcribe.Cancelled:
                 pass  # EarNotes is closing
@@ -914,18 +959,25 @@ class App:
                 self.events.put(("update_failed", None, str(error)))
         threading.Thread(target=work, daemon=True).start()
 
-    def install_update(self, setup):
+    def install_update(self, stay=False):
         if self.working():  # started while the update was arriving
+            self.asked = False
             self.status.configure(text="The update is ready. Press Update when the recording or notes are finished.")
-            return
+            return False
         if not self.finish_edit():
-            return
+            self.asked = False
+            return False
+        self.settings["tried"] = self.newer[0]
+        self.save()
         try:
-            update.install(setup)
+            update.install(self.setup, stay)
         except OSError as error:
+            self.asked, self.setup = False, None  # the button fetches it again
             self.status.configure(text=f"The update could not be started: {error}")
-            return
-        self.close()
+            return False
+        if not stay:
+            self.close()
+        return True
 
     def close(self):
         if not self.finish_edit():
@@ -934,10 +986,13 @@ class App:
             if not messagebox.askyesno("EarNotes", "Stop recording and close? The recording will be saved."):
                 return
             try:
+                self.setup = None  # first the recording: the update can wait
                 self.recorder.stop()
             except Exception:
                 traceback.print_exc()  # the sound is on disk and is rescued next time
         self.stop_reading()
+        if self.may_update():
+            self.install_update(stay=True)
         self.cancel.set()
         if self.saving:
             self.saving.set()

@@ -23,7 +23,9 @@ You need 64-bit Windows 10 or 11 and 3 GB of free space. No password is needed.
 
 To remove it, use **Installed apps** in Windows' settings. Your recordings are kept.
 
-**Updates:** when there is a new version, an **Update** button appears at the bottom of the window.
+**Updates:** EarNotes updates itself. It downloads a new version while it is open, and installs it when you close EarNotes or when
+nobody has used the laptop for a few minutes, never during a recording. To have it at once, press **Update** at the bottom of the
+window. Versions before 1.4.0 update only with that button.
 
 ## Use
 1. Press **Start listening**, then play the podcast, video or call.

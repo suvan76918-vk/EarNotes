@@ -32,8 +32,8 @@ def run(*command, cwd=PROJECT, **more):
 
 
 def test():
-    """The three groups do not depend on each other, so they run side by side."""
-    groups = (("test_earnotes.py", "test_facts.py"), ("test_motion.py",), ("test_update.py", "test_pdf.py"))
+    """The groups do not depend on each other, so they run side by side. Each opens one window at most, as Tk prefers."""
+    groups = (("test_earnotes.py", "test_facts.py"), ("test_motion.py",), ("test_update.py",), ("test_pdf.py",))
     running = [subprocess.Popen([sys.executable, "-B", "-m", "pytest", "-q", "-p", "no:cacheprovider", *files], cwd=PROJECT) for files in groups]
     assert not any([one.wait() for one in running]), "a test failed: nothing was published"
 
@@ -69,7 +69,8 @@ def main():
         run("git", "commit", "-m", f"Version {version}", "--", "version.py")
     print(run(sys.executable, "-B", HERE / "build.py", WORK).splitlines()[-1])
     setup = WORK / "EarNotes-Setup.exe"
-    checksum = hashlib.sha256(setup.read_bytes()).hexdigest()
+    with open(setup, "rb") as file:  # in pieces: a busy laptop may not have room for the whole file
+        checksum = hashlib.file_digest(file, "sha256").hexdigest()
     try:
         shutil.copyfile(setup, HERE / setup.name)
     except PermissionError:
@@ -99,7 +100,7 @@ def main():
     if run("git", "status", "--porcelain", cwd=PUBLIC):
         run(*git, "commit", "-m", f"EarNotes {version}\n\n{notes}", cwd=PUBLIC)
     run(*git, "push", "origin", "HEAD:main", cwd=PUBLIC)
-    text = f"{notes}\n\nDownload **EarNotes-Setup.exe** below and open it. If you already have EarNotes, press **Update** in it instead.\n\nSHA-256: `{checksum}`"
+    text = f"{notes}\n\nDownload **EarNotes-Setup.exe** below and open it. If you already have EarNotes, it updates itself; before version 1.4.0, press **Update** in it.\n\nSHA-256: `{checksum}`"
     run("gh", "release", "create", f"v{version}", setup, "--repo", REPO, "--target", "main", "--title", f"EarNotes {version}", "--notes", text)
     asset = json.loads(run("gh", "api", f"repos/{REPO}/releases/latest"))
     assert asset["tag_name"] == f"v{version}" and asset["assets"][0]["digest"] == f"sha256:{checksum}", "GitHub does not show the new file yet"
